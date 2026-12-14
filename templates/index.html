@@ -1,0 +1,61 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>StockSense – Demand Forecasting</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root{--navy:#0F2A43;--teal:#0E7C86;--bg:#F3F5F8;--card:#fff;--ink:#1B2733;--mute:#66768A;--line:#DDE3EA;--red:#C0392B;--amber:#B7791F;--green:#1E7F52}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",Segoe UI,Arial,sans-serif}
+header{background:var(--navy);color:#fff;padding:18px 32px;display:flex;justify-content:space-between;align-items:center}
+header h1{margin:0;font-size:20px;font-weight:600}header p{margin:2px 0 0;color:#A9BBCD;font-size:13px}
+button{font:inherit;background:var(--teal);color:#fff;border:0;border-radius:6px;padding:8px 16px;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #7FD1D8;outline-offset:2px}
+main{max-width:1240px;margin:0 auto;padding:24px 32px}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--teal);border-radius:6px;padding:16px}
+.kpi.warn{border-left-color:var(--red)}.kpi b{display:block;font-size:28px;font-weight:600}.kpi span{color:var(--mute);font-size:13px}
+.grid{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin:16px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:20px}
+.card h2{margin:0 0 4px;font-size:16px}.card p{margin:0 0 14px;color:var(--mute);font-size:13px}
+.tools{display:flex;gap:12px;margin-bottom:12px}
+input,select{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:#fff}input{flex:1}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse}
+th{text-align:left;font-weight:600;color:var(--mute);font-size:13px;border-bottom:2px solid var(--line);padding:8px 10px}
+td{padding:10px;border-bottom:1px solid var(--line)}tr.row{cursor:pointer}tr.row:hover{background:#F0F6F8}
+.tag{padding:2px 9px;border-radius:10px;font-size:12px;font-weight:500;white-space:nowrap;display:inline-block}
+.Reorder{background:#FBE4E1;color:var(--red)}.Running{background:#FBF0D9;color:var(--amber)}.Healthy{background:#DDF1E6;color:var(--green)}
+#detail{display:none;margin-top:16px}#detail.on{display:block}
+@media(max-width:860px){.kpis{grid-template-columns:1fr 1fr}.grid{grid-template-columns:1fr}main{padding:16px}}
+</style></head><body>
+<header><div><h1>StockSense</h1><p>Demand forecasting and reorder planning for small retailers</p></div>
+<button id="rf">Refresh forecasts</button></header>
+<main>
+<section class="kpis">
+<div class="kpi"><b id="k1">–</b><span>Products tracked</span></div>
+<div class="kpi warn"><b id="k2">–</b><span>Need reordering now</span></div>
+<div class="kpi"><b id="k3">–</b><span>Units to order (next cycle)</span></div>
+<div class="kpi"><b id="k4">–</b><span>Error reduction vs. naive baseline</span></div></section>
+<section class="grid">
+<div class="card"><h2>Which model works for which demand type</h2><p>Average forecast error (RMSE, lower is better) on the latest 28 days.</p><canvas id="c1" height="130"></canvas></div>
+<div class="card"><h2>Demand patterns</h2><p>How the system classifies your products.</p><canvas id="c2" height="230"></canvas></div></section>
+<section class="card"><h2>Reorder plan</h2><p>Select a product to see its recent sales and forecast.</p>
+<div class="tools"><input id="q" placeholder="Search products" aria-label="Search products">
+<select id="f" aria-label="Filter by status"><option value="">All statuses</option><option>Reorder now</option><option>Running low</option><option>Healthy</option></select></div>
+<div class="wrap"><table><thead><tr><th>Product</th><th>Category</th><th>Demand type</th><th>Model used</th><th>Stock</th><th>28-day forecast</th><th>Reorder point</th><th>Order qty</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div>
+<div id="detail"><h2 id="dt" style="margin-top:20px"></h2><canvas id="c3" height="90"></canvas></div></section></main>
+<script>
+const C={navy:"#0F2A43",teal:"#0E7C86",sl:"#8FA3B8",am:"#D69E2E",rd:"#C0392B"};let rows=[],ch={};
+const draw=(id,cfg)=>{ch[id]&&ch[id].destroy();ch[id]=new Chart(document.getElementById(id),cfg)};
+async function load(){const d=await (await fetch("/api/summary")).json();rows=d.rows;
+k1.textContent=rows.length;k2.textContent=rows.filter(r=>r.status=="Reorder now").length;
+k3.textContent=rows.reduce((a,r)=>a+r.order_qty,0).toLocaleString();k4.textContent=d.gain+"%";
+const cls=Object.keys(d.bench),ms=[...new Set(cls.flatMap(c=>Object.keys(d.bench[c])))],cols=[C.sl,"#B8C5D3",C.am,C.teal];
+draw("c1",{type:"bar",data:{labels:cls,datasets:ms.map((m,i)=>({label:m,data:cls.map(c=>d.bench[c][m]??null),backgroundColor:cols[i%4]}))},options:{plugins:{legend:{position:"bottom"}},scales:{y:{title:{display:true,text:"RMSE"}}}}});
+const cnt={};rows.forEach(r=>cnt[r.demand]=(cnt[r.demand]||0)+1);
+draw("c2",{type:"doughnut",data:{labels:Object.keys(cnt),datasets:[{data:Object.values(cnt),backgroundColor:[C.teal,C.navy,C.am,C.sl,C.rd]}]},options:{plugins:{legend:{position:"bottom"}}}});render()}
+function render(){const t=q.value.toLowerCase(),s=f.value;
+tb.innerHTML=rows.filter(r=>r.name.toLowerCase().includes(t)&&(!s||r.status==s)).map(r=>`<tr class="row" onclick="show(${r.id})"><td>${r.name}</td><td>${r.category}</td><td>${r.demand}</td><td>${r.model}</td><td>${r.stock}</td><td>${r.forecast}</td><td>${r.reorder_point}</td><td><b>${r.order_qty}</b></td><td><span class="tag ${r.status.split(" ")[0]}">${r.status}</span></td></tr>`).join("")||'<tr><td colspan="9">No products match. Clear the search or filter.</td></tr>'}
+async function show(i){const d=await (await fetch("/api/history/"+i)).json(),r=rows.find(x=>x.id==i);
+detail.className="on";dt.textContent=r.name+" – last 60 days vs. forecast daily rate";
+draw("c3",{type:"line",data:{labels:d.dates,datasets:[{label:"Units sold",data:d.qty,borderColor:C.navy,backgroundColor:C.navy,tension:.2,pointRadius:2},{label:"Forecast rate",data:d.dates.map(()=>d.rate),borderColor:C.teal,borderDash:[6,4],pointRadius:0}]},options:{plugins:{legend:{position:"bottom"}}}});detail.scrollIntoView({behavior:"smooth"})}
+q.oninput=f.onchange=render;rf.onclick=async()=>{await fetch("/api/refresh",{method:"POST"});load()};load();
+</script></body></html>
